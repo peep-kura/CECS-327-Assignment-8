@@ -1,0 +1,13 @@
+{
+  "local_house": "A",
+  "timezone": "America/Los_Angeles",
+  "sharing_start_utc": "2026-11-20T18:00:00Z",
+  "mains_voltage": 120,
+  "server": {"host": "0.0.0.0", "port": 5000},
+  "houses": {
+    "A": {"label": "House A", "dsn_env": "HOUSE_A_DSN", "table": "Assignment_8_virtual", "metadata_table": "Assignment_8_metadata"},
+    "B": {"label": "House B", "dsn_env": "HOUSE_B_DSN", "table": "Assignment_8_virtual", "metadata_table": "Assignment_8_metadata"}
+  },
+  "device_house": {},
+  "schema": {"time_col": "time", "payload_col": "payload", "uid_key": "asset_uid"}
+}
