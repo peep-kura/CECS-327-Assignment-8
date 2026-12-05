@@ -5,29 +5,33 @@ import json
 DEFAULTS = {
     "local_house": "A",
     "timezone": "America/Los_Angeles",
-    "sharing_start_utc": None,       # None -> auto-detect from first replicated peer row
+    "sharing_start_utc": None,       # None -> auto-detect: earliest peer row in the local DB
     "mains_voltage": 120,            # assumption used to turn amps into kWh
     "server": {"host": "0.0.0.0", "port": 5000},
     "houses": {
-        "A": {"label": "House A", "dsn_env": "HOUSE_A_DSN", "table": "Assignment_8_virtual",
-              "metadata_table": "Assignment_8_metadata"},
-        "B": {"label": "House B", "dsn_env": "HOUSE_B_DSN", "table": "Assignment_8_virtual",
-              "metadata_table": "Assignment_8_metadata"},
+        "A": {"label": "House A", "dsn_env": "HOUSE_A_DSN", "table": "sensor_data_virtual",
+              "metadata_table": "sensor_data_metadata"},
+        "B": {"label": "House B", "dsn_env": "HOUSE_B_DSN", "table": "sensor_data_virtual",
+              "metadata_table": "sensor_data_metadata"},
     },
-    "device_house": {},              # optional {asset_uid: "A"|"B"} override
+    # DataNiz topics start with the owner's account (e.g. "me@school.edu/home/kitchen/fridge1").
+    # Fill in House A's account; any other account is House B (or fill both).
+    "house_accounts": {"A": "", "B": ""},
+    "device_house": {},              # optional override {device_or_board_uid: "A"|"B"}
     "schema": {"time_col": "time", "payload_col": "payload", "uid_key": "asset_uid"},
-    # Metadata rules, checked in order; first regex matching name/type/attributes wins.
-    "device_rules": [
-        ["electricity", "ammeter|current|amp|electric|power|energy|kwh"],
-        ["dishwasher", "dishwasher|water|flow"],
-        ["fridge", "fridge|moisture|humid"],
+    # Sensor classification from DataNiz metadata; a rule matches when ALL its fields match.
+    "sensor_rules": [
+        {"kind": "electricity", "name": "ammeter|current"},
+        {"kind": "electricity", "unit": "^A$"},
+        {"kind": "water", "name": "water", "asset_type": "dishwasher"},
+        {"kind": "moisture", "name": "moisture", "asset_type": "refrigerator|fridge"},
     ],
-    # Regexes selecting the value field inside the JSON payload.
-    "value_keys": {"fridge": "moisture|humid", "dishwasher": "water|flow|volume",
-                   "electricity": "current|amp|power|energy"},
-    "water": {"mode": "volume_l", "cycle_threshold": 0.0, "cycle_gap_minutes": 10, "sample_seconds": 300},
+    # moisture meters report Volts (range from metadata); percent_of_range -> (v-min)/(max-min)*100
+    "moisture": {"mode": "percent_of_range"},
+    # reading_is_cycle: each dishwasher reading = litres used by one cycle.
+    # grouped: runs of readings > threshold separated by a gap > cycle_gap_minutes form one cycle.
+    "water": {"mode": "reading_is_cycle", "cycle_threshold": 0.0, "cycle_gap_minutes": 10, "sample_seconds": 60},
     "electricity": {"mode": "amps", "max_gap_seconds": 300, "anomaly_ratio": 1.25},
-    "house_patterns": {"A": "house ?a\\b", "B": "house ?b\\b"},
 }
 
 

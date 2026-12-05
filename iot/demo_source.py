@@ -1,57 +1,77 @@
-"""Synthetic in-memory 'databases' so the system runs without DataNiz (--demo).
+"""Synthetic in-memory 'databases' shaped like real DataNiz data (--demo / tests).
 
-Each DemoSource models ONE house's database and enforces forward-only
-sharing: it returns the other house's data only for ts >= sharing_start.
+Each DemoSource models ONE house's database and enforces forward-only sharing:
+it returns the other house's boards only for ts >= sharing_start.
 """
 import math
 import zlib
 from datetime import datetime, timezone
 
 STEP = 300  # seconds between samples
+ACCOUNTS = {"A": "house-a@demo.edu", "B": "house-b@demo.edu"}
 
-NAMES = {
-    "fridge": ("Kitchen Fridge Moisture Sensor", "Moisture Sensor", "Fridge Moisture"),
-    "dishwasher": ("Dishwasher Water Sensor", "Water Flow Sensor", "Water Volume (L)"),
-    "electricity": ("Main Ammeter", "Ammeter", "Ammeter Current (A)"),
-}
-
-
-def demo_devices():
-    devs = []
-    for h in "AB":
-        for kind, (name, typ, key) in NAMES.items():
-            devs.append({"uid": f"{h}-{kind}-01", "house": h, "kind": kind,
-                         "assetName": f"House {h} {name}", "assetType": typ,
-                         "customAttributes": {"house": h}, "key": key})
-    return devs
+LAYOUT = [  # key, asset type, device name, board name, topic suffix, sensors (name, unit, min, max)
+    ("fridge1", "Smart Refrigerator", "SmartRefrigerator1", "Fridge1_Arduino", "home/kitchen/fridge1",
+     [("Fridge1_Thermistor", "C", -10, 60), ("Fridge1_Ammeter", "A", 0, 10),
+      ("Moisture Meter - Fridge1_Moisture_Meter", "Volts", 0, 40)]),
+    ("dish", "Smart Dishwasher", "dishwasher", "SmartDishwasher", "home/kitchen/dishwasher",
+     [("Dishwasher_Water", "L", 0, 30), ("Dishwasher_Ammeter", "A", 0, 15)]),
+]
 
 
-def _noise(uid, i):
-    return (zlib.crc32(f"{uid}{i}".encode()) % 1000) / 1000 - 0.5
+def _noise(key, i):
+    return (zlib.crc32(f"{key}{i}".encode()) % 1000) / 1000 - 0.5
 
 
-def _value(dev, ts):
+def _value(house, board_key, sensor, ts):
     i = int(ts.timestamp()) // STEP
-    h = dev["house"]
-    hour = ts.hour + ts.minute / 60
-    if dev["kind"] == "fridge":
-        return round(38 + (3 if h == "B" else 0) + 3 * math.sin(i / 36) + _noise(dev["uid"], i), 2)
-    if dev["kind"] == "dishwasher":
-        slot = (int(ts.timestamp()) % (8 * 3600)) // STEP      # one cycle every 8 h, 6 samples long
-        return round((2.0 if h == "A" else 2.6) + 0.2 * _noise(dev["uid"], i), 2) if slot < 6 else 0.0
-    base = 4.0 if h == "A" else 6.0
-    return round(base + 1.5 * math.sin((hour - 8) / 24 * 2 * math.pi) + _noise(dev["uid"], i), 3)
+    b = 1.5 if house == "B" else 0.0
+    n = _noise(f"{house}{sensor}", i)
+    if "Moisture" in sensor:
+        return 20 + 4 * (house == "B") + 3 * math.sin(i / 36) + 2 * n
+    if "Thermistor" in sensor:
+        return 5 + n
+    if "Ammeter" in sensor:
+        return (3.0 if board_key == "fridge1" else 5.0) + b + 0.5 * n + 0.8 * math.sin((ts.hour - 8) / 24 * 2 * math.pi)
+    return 13 + 3 * (house == "B") + 2 * n  # water, litres per cycle
+
+
+def _boards():
+    out = {}
+    for h in "AB":
+        for key, _t, _d, bname, suffix, sensors in LAYOUT:
+            out[f"{h}-{key}-brd"] = (h, key, f"{ACCOUNTS[h]}/{suffix}", bname, [s[0] for s in sensors])
+    return out
+
+
+def _metadata():
+    recs = []
+    for h in "AB":
+        for key, atype, dname, bname, _suffix, sensors in LAYOUT:
+            kids = [{"assetUid": f"{h}-{key}-s{i}", "parentAssetUid": f"{h}-{key}-brd",
+                     "customAttributes": {"type": "SENSOR", "name": n, "unit": u, "minValue": lo, "maxValue": hi}}
+                    for i, (n, u, lo, hi) in enumerate(sensors)]
+            recs.append({"assetUid": f"{h}-{key}-dev", "parentAssetUid": None, "assetType": atype,
+                         "customAttributes": {"type": "DEVICE", "name": f"{dname}", "additionalMetadata": {},
+                                              "children": [{"assetUid": f"{h}-{key}-brd",
+                                                            "parentAssetUid": f"{h}-{key}-dev",
+                                                            "customAttributes": {"type": "BOARD", "name": bname,
+                                                                                 "children": kids}}]}})
+    return recs
 
 
 class DemoSource:
     def __init__(self, house, sharing_start):
-        self.house = house
-        self.sharing_start = sharing_start
-        self.devs = {d["uid"]: d for d in demo_devices()}
+        self.house, self.sharing_start, self.boards = house, sharing_start, _boards()
 
     def fetch_metadata(self):
-        return [{"assetUid": d["uid"], "assetName": d["assetName"], "assetType": d["assetType"],
-                 "customAttributes": d["customAttributes"]} for d in self.devs.values()]
+        return _metadata()
+
+    def fetch_topics(self):
+        return [(uid, b[2]) for uid, b in self.boards.items()]
+
+    def min_time(self, uids):
+        return self.sharing_start if any(self.boards[u][0] != self.house for u in uids) else None
 
     def fetch_readings(self, uids, start, end):
         out = []
@@ -59,9 +79,11 @@ class DemoSource:
         while t < end.timestamp():
             ts = datetime.fromtimestamp(t, tz=timezone.utc)
             for uid in uids:
-                d = self.devs[uid]
-                if d["house"] != self.house and ts < self.sharing_start:
+                h, key, topic, bname, names = self.boards[uid]
+                if h != self.house and ts < self.sharing_start:
                     continue  # forward-only replication
-                out.append((uid, ts, {"asset_uid": uid, d["key"]: _value(d, ts)}))
+                payload = {"timestamp": str(int(t)), "topic": topic, "asset_uid": uid, "board_name": bname}
+                payload.update({n: f"{_value(h, key, n, ts):.4f}" for n in names})
+                out.append((uid, ts, payload))
             t += STEP
         return out

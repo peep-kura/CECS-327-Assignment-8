@@ -1,7 +1,9 @@
 """Database access. Every source exposes the same small interface:
 
-    fetch_metadata()                  -> list[dict]
-    fetch_readings(uids, start, end)  -> list[(uid, ts, payload_dict)]  (start <= ts < end)
+    fetch_metadata()                  -> list[dict]                 (DataNiz metadata rows)
+    fetch_topics()                    -> list[(board_uid, topic)]   (topic starts with owner account)
+    fetch_readings(uids, start, end)  -> list[(board_uid, ts, payload_dict)]   (start <= ts < end)
+    min_time(uids)                    -> earliest timestamp stored for those boards (or None)
 """
 import json
 import os
@@ -22,26 +24,43 @@ class PostgresSource:
         import psycopg2
         return psycopg2.connect(self.dsn, connect_timeout=10)
 
+    def _q(self, template, **idents):
+        from psycopg2 import sql
+        return sql.SQL(template).format(**{k: sql.Identifier(v) for k, v in idents.items()})
+
     def fetch_metadata(self):
-        from psycopg2 import extras, sql
+        from psycopg2 import extras
         with closing(self._connect()) as conn, conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-            cur.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(self.meta_table)))
+            cur.execute(self._q("SELECT * FROM {m}", m=self.meta_table))
             return [dict(r) for r in cur.fetchall()]
 
+    def fetch_topics(self):
+        s = self.schema
+        q = self._q("SELECT DISTINCT {p}->>%s, topic FROM {t}", p=s["payload_col"], t=self.table)
+        with closing(self._connect()) as conn, conn.cursor() as cur:
+            cur.execute(q, (s["uid_key"],))
+            return [(u, t) for u, t in cur.fetchall() if u]
+
+    def min_time(self, uids):
+        s = self.schema
+        if not uids:
+            return None
+        q = self._q("SELECT MIN({tc}) FROM {t} WHERE {p}->>%s = ANY(%s)", tc=s["time_col"], p=s["payload_col"], t=self.table)
+        with closing(self._connect()) as conn, conn.cursor() as cur:
+            cur.execute(q, (s["uid_key"], list(uids)))
+            return cur.fetchone()[0]
+
     def fetch_readings(self, uids, start, end):
-        from psycopg2 import sql
         if not uids or start >= end:
             return []
-        t, p = self.schema["time_col"], self.schema["payload_col"]
-        query = sql.SQL(
-            "SELECT {t}, {p} FROM {tbl} WHERE {t} >= %s AND {t} < %s AND {p}->>%s = ANY(%s) ORDER BY {t}"
-        ).format(t=sql.Identifier(t), p=sql.Identifier(p), tbl=sql.Identifier(self.table))
-        uid_key = self.schema["uid_key"]
+        s = self.schema
+        q = self._q("SELECT {tc}, {p} FROM {t} WHERE {tc} >= %s AND {tc} < %s AND {p}->>%s = ANY(%s) ORDER BY {tc}",
+                    tc=s["time_col"], p=s["payload_col"], t=self.table)
         out = []
         with closing(self._connect()) as conn, conn.cursor() as cur:
-            cur.execute(query, (start, end, uid_key, list(uids)))
+            cur.execute(q, (start, end, s["uid_key"], list(uids)))
             for ts, payload in cur.fetchall():
                 if isinstance(payload, str):
                     payload = json.loads(payload)
-                out.append((payload.get(uid_key), ts, payload))
+                out.append((payload.get(s["uid_key"]), ts, payload))
         return out

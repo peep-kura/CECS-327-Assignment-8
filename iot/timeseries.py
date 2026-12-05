@@ -23,7 +23,7 @@ def to_utc(ts) -> datetime:
     return ts.astimezone(timezone.utc)
 
 
-def _num(v):
+def num(v):
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -36,11 +36,11 @@ def extract_value(payload: dict, key_regex=None):
     if key_regex:
         pat = re.compile(key_regex, re.I)
         for k, v in items:
-            if pat.search(k) and _num(v) is not None:
-                return _num(v)
+            if pat.search(k) and num(v) is not None:
+                return num(v)
     for _, v in items:
-        if _num(v) is not None:
-            return _num(v)
+        if num(v) is not None:
+            return num(v)
     return None
 
 

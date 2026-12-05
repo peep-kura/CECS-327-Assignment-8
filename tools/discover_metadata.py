@@ -1,17 +1,17 @@
-"""Print the metadata and a few payloads from a database so you can fill config.json.
+"""Show what the code sees in a database: classified sensors, owners and sample rows.
 
-    HOUSE_A_DSN=postgres://... python tools/discover_metadata.py --house A
+    export HOUSE_A_DSN='postgresql://...'
+    python tools/discover_metadata.py --config config.json --house A
 """
 import argparse
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from datetime import datetime, timedelta, timezone
-
 from iot.config import load_config
 from iot.db import PostgresSource
-from iot.metadata import build_devices
+from iot.metadata import build_sensors
 
 
 def main():
@@ -21,18 +21,22 @@ def main():
     a = ap.parse_args()
     cfg = load_config(a.config)
     src = PostgresSource(a.house, cfg["houses"][a.house], cfg["schema"])
-    recs = src.fetch_metadata()
-    print(f"{len(recs)} metadata rows. Columns: {sorted(recs[0]) if recs else '-'}")
-    for r in recs:
-        print(r)
-    print("\nClassified devices:")
-    for d in build_devices(recs, cfg).values():
-        print(d)
+    recs, topics = src.fetch_metadata(), dict(src.fetch_topics())
+    print(f"{len(recs)} metadata rows; boards seen in data and their topics:")
+    for uid, t in topics.items():
+        print(f"  {uid}  {t}")
+    sensors, warnings = build_sensors(recs, topics, cfg)
+    print("\nClassified sensors:")
+    for s in sensors.values():
+        print(f"  House {s.house} {s.kind:<12} {s.device_name} / {s.name} [{s.unit}] range {s.vmin}-{s.vmax}")
+    for w in warnings:
+        print("WARNING:", w)
     now = datetime.now(timezone.utc)
-    uids = [d.uid for d in build_devices(recs, cfg).values()]
-    print("\nSample payloads:")
-    for row in src.fetch_readings(uids, now - timedelta(hours=1), now)[:5]:
+    boards = sorted({s.board_uid for s in sensors.values()})
+    print("\nSample rows (last hour):")
+    for row in src.fetch_readings(boards, now - timedelta(hours=1), now)[:4]:
         print(row)
+    print("\nEarliest reading per board:", {b[:7]: src.min_time([b]) for b in boards})
 
 
 if __name__ == "__main__":
