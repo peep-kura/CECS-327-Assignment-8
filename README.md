@@ -72,6 +72,3 @@ Every answer prints a "Distributed retrieval plan" and per-window provenance (`l
 - Electricity: `kWh = sum(I x V x dt)/1000` with `mains_voltage` 120 V (modes `amps`, `watts`, `kwh_interval`), dt capped at
   `max_gap_seconds`. Per-house totals, winner, difference (kWh and %), and a flag if a house exceeds 1.25x its prior 7-day daily average.
 
-## Before you submit
-Check each sensor's unit in DataNiz and set `water.mode` / `electricity.mode` accordingly, run the real queries,
-and copy the actual numbers into the report's bracketed placeholders. Invite the ISA to the GitHub repo.
