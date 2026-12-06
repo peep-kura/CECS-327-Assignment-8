@@ -8,7 +8,7 @@
     "A": {"label": "House A", "dsn_env": "HOUSE_A_DSN", "table": "sensor_data_virtual", "metadata_table": "sensor_data_metadata"},
     "B": {"label": "House B", "dsn_env": "HOUSE_B_DSN", "table": "sensor_data_virtual", "metadata_table": "sensor_data_metadata"}
   },
-  "house_accounts": {"A": "house-a-account@school.edu", "B": ""},
+  "house_accounts": {"A": "house-a@example.com", "B": "house-b@example.com"},
   "device_house": {},
   "schema": {"time_col": "time", "payload_col": "payload", "uid_key": "asset_uid"}
 }
