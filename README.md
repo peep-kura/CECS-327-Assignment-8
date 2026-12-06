@@ -34,8 +34,7 @@ python client.py                   # terminal 2
 ## Real setup
 1. In DataNiz create your devices (fridge moisture, dishwasher water, ammeter). Generate local-only data first,
    **then** enable sharing with your teammate. Note the time sharing was enabled.
-2. Both students: `cp config.example.json config.json`; set `local_house` (`A` on House A's server, `B` on House B's),
-   table names, and `sharing_start_utc` (or set it to `null` to auto-detect the first replicated peer row).
+2. Both students: copy `config.example.json` to `config.json`; set `local_house` (`A` on House A's server, `B` on House B's), `house_accounts` to the actual DataNiz account identifiers for both houses, table names, and `sharing_start_utc` (or leave it `null` to auto-detect the first replicated peer row).
 3. Export connection strings (the server needs read access to both DBs; the peer DB is only read for the gap):
    ```bash
    export HOUSE_A_DSN='postgresql://user:pass@host/db?sslmode=require'
@@ -51,9 +50,7 @@ python client.py                   # terminal 2
 **Retrieval.** `PostgresSource.fetch_readings` selects `time` and `payload` where `payload->>'asset_uid'` is in the
 requested device list and the time is in `[start, end)`.
 
-**Metadata.** Metadata rows from both databases are classified by regex on name/type/custom attributes into
-`fridge | dishwasher | electricity` and assigned to a house (config override > attribute `house` > name pattern).
-A device is *shared* if its house is not `local_house`. Unclassified devices are ignored.
+**Metadata.** Metadata rows from both databases are classified by regex on name/type/custom attributes into `fridge | dishwasher | electricity`. House ownership is assigned using the configured `house_accounts` mapping and the available `device_house` overrides, `house` custom attributes, or name-based rules. A device is *shared* if its house is not `local_house`. Unclassified devices are ignored.
 
 **Query completeness.** For window `[s, e)`:
 - local house: read the local DB (it owns the data, so it is complete);
