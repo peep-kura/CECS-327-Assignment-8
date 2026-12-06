@@ -66,9 +66,6 @@ Every answer prints a "Distributed retrieval plan" and per-window provenance (`l
 **Calculations** (assumptions configurable in `config.json`)
 - Time: handled in UTC, shown in `America/Los_Angeles` (PST/PDT).
 - Windows: hour = 1 h, week = 7 d, month = 30 d.
-- Moisture: mean %RH.
-- Water: a cycle is a run of readings above `cycle_threshold`, ended by a gap > `cycle_gap_minutes`; litres (per-sample volume,
-  or `flow_lpm` x time) are converted to gallons (/3.78541); mean across all cycles.
-- Electricity: `kWh = sum(I x V x dt)/1000` with `mains_voltage` 120 V (modes `amps`, `watts`, `kwh_interval`), dt capped at
-  `max_gap_seconds`. Per-house totals, winner, difference (kWh and %), and a flag if a house exceeds 1.25x its prior 7-day daily average.
-
+- Moisture: readings are converted to a percentage of the sensor range using `(reading - sensor_min) / (sensor_max - sensor_min) x 100`, then averaged across fridge moisture readings. This is not calibrated %RH.
+- Water: The current data has no reliable cycle-end signal, so each water reading is treated as one cycle. Liters are converted to gallons (`L / 3.78541`). Interpret this as gallons per reading/cycle proxy, not verified gallons per complete wash. 
+- Electricity: Estimated `kWh = sum(current_A x 120 V x elapsed_hours) / 1000`, with each interval capped at 5 minutes. The server reports each house's total, the higher house, and the difference. House B's ammeter is labeled in volts, so its estimate needs unit validation. 
